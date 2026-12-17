@@ -6,14 +6,7 @@ use tiny_skia::{Color, Pixmap};
     feature = "skrifa",
     feature = "ab_glyph"
 ))]
-mod config;
-#[cfg(any(
-    feature = "crossfont",
-    feature = "cosmic-text",
-    feature = "skrifa",
-    feature = "ab_glyph"
-))]
-mod font_preference;
+pub(crate) mod font_preference;
 
 #[cfg(feature = "crossfont")]
 mod crossfont_renderer;
@@ -73,15 +66,15 @@ pub struct TitleText {
 }
 
 impl TitleText {
-    pub fn new(color: Color) -> Option<Self> {
+    pub fn new(color: Color, settings: &crate::DesktopSettings) -> Option<Self> {
         #[cfg(feature = "crossfont")]
-        return crossfont_renderer::CrossfontTitleText::new(color)
+        return crossfont_renderer::CrossfontTitleText::new(color, settings.title_font())
             .ok()
             .map(|imp| Self { imp });
 
         #[cfg(all(not(feature = "crossfont"), feature = "cosmic-text"))]
         return Some(Self {
-            imp: cosmic_text_renderer::CosmicTextTitleText::new(color),
+            imp: cosmic_text_renderer::CosmicTextTitleText::new(color, settings.title_font()),
         });
 
         #[cfg(all(
@@ -90,7 +83,7 @@ impl TitleText {
             feature = "skrifa"
         ))]
         return Some(Self {
-            imp: skrifa_renderer::SkrifaTitleText::new(color),
+            imp: skrifa_renderer::SkrifaTitleText::new(color, settings.title_font()),
         });
 
         #[cfg(all(
@@ -100,7 +93,7 @@ impl TitleText {
             feature = "ab_glyph"
         ))]
         return Some(Self {
-            imp: ab_glyph_renderer::AbGlyphTitleText::new(color),
+            imp: ab_glyph_renderer::AbGlyphTitleText::new(color, settings.title_font()),
         });
 
         #[cfg(all(
@@ -110,7 +103,7 @@ impl TitleText {
             not(feature = "ab_glyph")
         ))]
         {
-            let _ = color;
+            let _ = (color, settings);
             return None;
         }
     }

@@ -1,4 +1,5 @@
-use crate::title::{config, font_preference::FontPreference};
+use crate::settings::TitleFontSource;
+use crate::title::font_preference::FontPreference;
 use cosmic_text::{
     Attrs, AttrsList, BufferLine, Color as CosmicColor, Family, FontSystem, Hinting, LineEnding,
     Shaping, Style, SwashCache, Weight, Wrap,
@@ -52,7 +53,7 @@ impl std::fmt::Debug for CosmicTextTitleText {
 }
 
 impl CosmicTextTitleText {
-    pub fn new(color: Color) -> Self {
+    pub fn new(color: Color, source: &TitleFontSource) -> Self {
         let buffer_line = BufferLine::new(
             "",
             LineEnding::default(),
@@ -60,7 +61,7 @@ impl CosmicTextTitleText {
             Shaping::Advanced,
         );
         let cache = SwashCache::new();
-        let font_pref = config::titlebar_font().unwrap_or_default();
+        let font_pref = source.preference.clone();
         Self {
             buffer_line,
             cache,

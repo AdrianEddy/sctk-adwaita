@@ -4,13 +4,14 @@
 //!
 //! Can fallback to an embedded Cantarell-Regular.ttf font (SIL Open Font Licence v1.1)
 //! if the system font doesn't work.
-use crate::title::{config, font_preference::FontPreference};
+use crate::settings::{FontFile, TitleFontSource};
+use crate::title::font_preference::FontPreference;
 use skrifa::{
     instance::{Location, LocationRef, Size},
     outline::{DrawSettings, HintingInstance, HintingOptions, OutlinePen},
     MetadataProvider, Tag,
 };
-use std::{fs::File, process::Command};
+use std::sync::Arc;
 use tiny_skia::{Color, FillRule, Paint, Pixmap, Transform};
 
 const CANTARELL: &[u8] = include_bytes!("Cantarell-Regular.ttf");
@@ -18,7 +19,7 @@ const CANTARELL: &[u8] = include_bytes!("Cantarell-Regular.ttf");
 #[derive(Debug)]
 pub struct SkrifaTitleText {
     title: String,
-    font: Option<(memmap2::Mmap, FontPreference)>,
+    font: Option<(Arc<FontFile>, FontPreference)>,
     original_px_size: f32,
     px_size: f32,
     color: Color,
@@ -26,12 +27,12 @@ pub struct SkrifaTitleText {
 }
 
 impl SkrifaTitleText {
-    pub fn new(color: Color) -> Self {
-        let font_pref = config::titlebar_font().unwrap_or_default();
-        let font_pref_pt_size = font_pref.pt_size;
-        let font = font_file_matching(&font_pref)
-            .and_then(|f| mmap(&f))
-            .map(|mmap| (mmap, font_pref));
+    pub fn new(color: Color, source: &TitleFontSource) -> Self {
+        let font_pref_pt_size = source.preference.pt_size;
+        let font = source
+            .file
+            .clone()
+            .map(|file| (file, source.preference.clone()));
 
         // Convert point size to pixel size.
         // 1pt = 1/72in, 1px = 1/96in, so px = pt * (96/72)
@@ -169,37 +170,17 @@ impl SkrifaTitleText {
 }
 
 /// Parse the memmapped system font or fallback to built-in Cantarell.
-fn parse_font<'a>(sys_font: &'a Option<(memmap2::Mmap, FontPreference)>) -> skrifa::FontRef<'a> {
+fn parse_font<'a>(sys_font: &'a Option<(Arc<FontFile>, FontPreference)>) -> skrifa::FontRef<'a> {
     match sys_font {
-        Some((mmap, _font_pref)) => skrifa::FontRef::from_index(mmap, 0).unwrap_or_else(|_| {
-            #[allow(clippy::unwrap_used)]
-            skrifa::FontRef::from_index(CANTARELL, 0).unwrap()
-        }),
+        Some((file, _font_pref)) => {
+            skrifa::FontRef::from_index(file.bytes(), 0).unwrap_or_else(|_| {
+                #[allow(clippy::unwrap_used)]
+                skrifa::FontRef::from_index(CANTARELL, 0).unwrap()
+            })
+        }
         #[allow(clippy::unwrap_used)]
         _ => skrifa::FontRef::from_index(CANTARELL, 0).unwrap(),
     }
-}
-
-/// Font-config without dynamically linked dependencies
-fn font_file_matching(pref: &FontPreference) -> Option<File> {
-    let mut pattern = pref.name.clone();
-    if let Some(style) = &pref.style {
-        pattern.push(':');
-        pattern.push_str(style);
-    }
-    Command::new("fc-match")
-        .arg("-f")
-        .arg("%{file}")
-        .arg(&pattern)
-        .output()
-        .ok()
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .and_then(|path| File::open(path.trim()).ok())
-}
-
-fn mmap(file: &File) -> Option<memmap2::Mmap> {
-    // Safety: System font files are not expected to be mutated during use
-    unsafe { memmap2::Mmap::map(file).ok() }
 }
 
 /// A pen that draws skrifa glyph outlines into a `tiny_skia::PathBuilder`.

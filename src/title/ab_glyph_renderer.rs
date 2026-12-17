@@ -4,9 +4,10 @@
 //!
 //! Can fallback to a embedded Cantarell-Regular.ttf font (SIL Open Font Licence v1.1)
 //! if the system font doesn't work.
-use crate::title::{config, font_preference::FontPreference};
+use crate::settings::{FontFile, TitleFontSource};
+use crate::title::font_preference::FontPreference;
 use ab_glyph::{point, Font, FontRef, Glyph, PxScale, PxScaleFont, ScaleFont, VariableFont};
-use std::{fs::File, process::Command};
+use std::sync::Arc;
 use tiny_skia::{Color, Pixmap, PremultipliedColorU8};
 
 const CANTARELL: &[u8] = include_bytes!("Cantarell-Regular.ttf");
@@ -14,7 +15,7 @@ const CANTARELL: &[u8] = include_bytes!("Cantarell-Regular.ttf");
 #[derive(Debug)]
 pub struct AbGlyphTitleText {
     title: String,
-    font: Option<(memmap2::Mmap, FontPreference)>,
+    font: Option<(Arc<FontFile>, FontPreference)>,
     original_px_size: f32,
     size: PxScale,
     color: Color,
@@ -22,12 +23,12 @@ pub struct AbGlyphTitleText {
 }
 
 impl AbGlyphTitleText {
-    pub fn new(color: Color) -> Self {
-        let font_pref = config::titlebar_font().unwrap_or_default();
-        let font_pref_pt_size = font_pref.pt_size;
-        let font = font_file_matching(&font_pref)
-            .and_then(|f| mmap(&f))
-            .map(|mmap| (mmap, font_pref));
+    pub fn new(color: Color, source: &TitleFontSource) -> Self {
+        let font_pref_pt_size = source.preference.pt_size;
+        let font = source
+            .file
+            .clone()
+            .map(|file| (file, source.preference.clone()));
 
         let size = parse_font(&font)
             .pt_to_px_scale(font_pref_pt_size)
@@ -167,10 +168,10 @@ impl AbGlyphTitleText {
 }
 
 /// Parse the memmapped system font or fallback to built-in cantarell.
-fn parse_font(sys_font: &Option<(memmap2::Mmap, FontPreference)>) -> FontRef<'_> {
+fn parse_font(sys_font: &Option<(Arc<FontFile>, FontPreference)>) -> FontRef<'_> {
     match sys_font {
-        Some((mmap, font_pref)) => {
-            FontRef::try_from_slice(mmap)
+        Some((file, font_pref)) => {
+            FontRef::try_from_slice(file.bytes())
                 .map(|mut f| {
                     // basic "bold" handling for variable fonts
                     if font_pref
@@ -192,26 +193,4 @@ fn parse_font(sys_font: &Option<(memmap2::Mmap, FontPreference)>) -> FontRef<'_>
         #[allow(clippy::unwrap_used)]
         _ => FontRef::try_from_slice(CANTARELL).unwrap(),
     }
-}
-
-/// Font-config without dynamically linked dependencies
-fn font_file_matching(pref: &FontPreference) -> Option<File> {
-    let mut pattern = pref.name.clone();
-    if let Some(style) = &pref.style {
-        pattern.push(':');
-        pattern.push_str(style);
-    }
-    Command::new("fc-match")
-        .arg("-f")
-        .arg("%{file}")
-        .arg(&pattern)
-        .output()
-        .ok()
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .and_then(|path| File::open(path.trim()).ok())
-}
-
-fn mmap(file: &File) -> Option<memmap2::Mmap> {
-    // Safety: System font files are not expected to be mutated during use
-    unsafe { memmap2::Mmap::map(file).ok() }
 }

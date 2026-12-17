@@ -1,4 +1,4 @@
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FontPreference {
     pub name: String,
     pub style: Option<String>,

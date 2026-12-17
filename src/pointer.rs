@@ -5,7 +5,7 @@ use smithay_client_toolkit::reexports::csd_frame::{
 };
 
 use crate::{
-    buttons::ButtonKind,
+    buttons::{ButtonKind, Buttons},
     theme::{self, HEADER_SIZE},
 };
 
@@ -24,6 +24,9 @@ pub(crate) struct MouseState {
 
     /// The instant of the last click.
     last_normal_click: Option<Duration>,
+
+    /// The buttons moved since the last press: its release is ignored.
+    press_cancelled: bool,
 }
 
 impl MouseState {
@@ -36,6 +39,11 @@ impl MouseState {
         state: &WindowState,
         wm_capabilities: &WindowManagerCapabilities,
     ) -> Option<FrameAction> {
+        if pressed {
+            self.press_cancelled = false;
+        } else if std::mem::take(&mut self.press_cancelled) {
+            return None;
+        }
         let maximized = state.contains(WindowState::MAXIMIZED);
         let action = match self.location {
             Location::Top if resizable => FrameAction::Resize(ResizeEdge::Top),
@@ -121,6 +129,16 @@ impl MouseState {
         }
     }
 
+    /// The buttons were replaced or moved: the location over the header bar is found again from
+    /// the stored position, and a press in progress is cancelled, so that its release cannot
+    /// activate a button that moved under the pointer.
+    pub fn buttons_changed(&mut self, buttons: &Buttons) {
+        if matches!(self.location, Location::Head | Location::Button(_)) {
+            self.location = buttons.find_button(self.position.0, self.position.1);
+        }
+        self.press_cancelled = true;
+    }
+
     /// The mouse left the decorations frame.
     pub fn left(&mut self) {
         // Reset only the location.
@@ -143,3 +161,7 @@ pub enum Location {
     TopLeft,
     Button(ButtonKind),
 }
+
+#[cfg(test)]
+#[path = "pointer/tests.rs"]
+mod tests;

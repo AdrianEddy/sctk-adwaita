@@ -3,7 +3,7 @@ use std::mem;
 use crossfont::{GlyphKey, Rasterize, RasterizedGlyph};
 use tiny_skia::{Color, Pixmap, PixmapPaint, PixmapRef, Transform};
 
-use crate::title::config;
+use crate::settings::TitleFontSource;
 
 pub struct CrossfontTitleText {
     title: String,
@@ -33,10 +33,10 @@ impl std::fmt::Debug for CrossfontTitleText {
 }
 
 impl CrossfontTitleText {
-    pub fn new(color: Color) -> Result<Self, crossfont::Error> {
+    pub fn new(color: Color, source: &TitleFontSource) -> Result<Self, crossfont::Error> {
         let title = "".into();
 
-        let font_pref = config::titlebar_font().unwrap_or_default();
+        let font_pref = source.preference.clone();
         let font_style = font_pref
             .style
             .map(crossfont::Style::Specific)

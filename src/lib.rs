@@ -37,9 +37,9 @@ use smithay_client_toolkit::subcompositor::SubcompositorState;
 use smithay_client_toolkit::subcompositor::SubsurfaceData;
 
 mod buttons;
-mod config;
 mod parts;
 mod pointer;
+mod settings;
 mod shadow;
 pub mod theme;
 mod title;
@@ -48,8 +48,9 @@ mod wl_typed;
 use crate::parts::{LayoutConfig, PartId};
 use crate::theme::{ColorMap, ColorTheme, CORNER_RADIUS, HEADER_SIZE, RESIZE_HANDLE_CORNER_SIZE};
 
+pub use settings::{DesktopSettings, TitleFont};
+
 use buttons::Buttons;
-use config::get_button_layout_config;
 use parts::DecorationParts;
 use pointer::{Location, MouseState};
 use shadow::Shadow;
@@ -104,6 +105,9 @@ pub struct AdwaitaFrame<State> {
     hide_titlebar: bool,
     hide_border: bool,
 
+    /// The desktop's settings the frame is drawn with.
+    settings: DesktopSettings,
+
     width: NonZeroU32,
     height: NonZeroU32,
 }
@@ -112,6 +116,11 @@ impl<State> AdwaitaFrame<State>
 where
     State: Dispatch<WlSurface, SurfaceData<()>> + Dispatch<WlSubsurface, SubsurfaceData> + 'static,
 {
+    /// Create a frame, reading the desktop's title font and button layout for it.
+    ///
+    /// Reading them starts helper processes and waits for them. To make frames without that,
+    /// read the settings once with [`DesktopSettings::read`] and make each frame with
+    /// [`AdwaitaFrame::with_settings`].
     pub fn new(
         base_surface: &impl WaylandSurface,
         shm: &Shm,
@@ -119,6 +128,28 @@ where
         subcompositor: Arc<SubcompositorState>,
         queue_handle: QueueHandle<State>,
         frame_config: FrameConfig,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::with_settings(
+            base_surface,
+            shm,
+            compositor,
+            subcompositor,
+            queue_handle,
+            frame_config,
+            &DesktopSettings::read_frame_parts(),
+        )
+    }
+
+    /// Create a frame drawn with the title font and button layout of `settings`, starting no
+    /// process. The color theme is `frame_config`'s.
+    pub fn with_settings(
+        base_surface: &impl WaylandSurface,
+        shm: &Shm,
+        compositor: Arc<CompositorState>,
+        subcompositor: Arc<SubcompositorState>,
+        queue_handle: QueueHandle<State>,
+        frame_config: FrameConfig,
+        settings: &DesktopSettings,
     ) -> Result<Self, Box<dyn Error>> {
         let base_surface = WlTyped::wrap::<State>(base_surface.wl_surface().clone());
 
@@ -143,9 +174,9 @@ where
             scale_factor: 1,
             should_sync: true,
             title: None,
-            title_text: TitleText::new(theme.active.font_color),
+            title_text: TitleText::new(theme.active.font_color, settings),
             theme,
-            buttons: Buttons::new(get_button_layout_config()),
+            buttons: Buttons::new(settings.button_layout()),
             mouse: Default::default(),
             state: WindowState::empty(),
             wm_capabilities: WindowManagerCapabilities::all(),
@@ -153,13 +184,20 @@ where
             shadow: Shadow::default(),
             hide_titlebar: frame_config.hide_titlebar,
             hide_border: frame_config.hide_border,
+            settings: settings.clone(),
             width: NonZeroU32::MIN,
             height: NonZeroU32::MIN,
         })
     }
 
-    /// Update the current frame config.
+    /// Update the current frame config. A config equal to the current one changes nothing.
     pub fn set_config(&mut self, config: FrameConfig) {
+        if self.theme == config.theme
+            && self.hide_titlebar == config.hide_titlebar
+            && self.hide_border == config.hide_border
+        {
+            return;
+        }
         self.theme = config.theme;
         self.dirty = true;
 
@@ -172,6 +210,30 @@ where
                 decorations.relayout(layout_config);
             }
         }
+    }
+
+    /// Draw the frame with a newer reading of the desktop's settings: a changed title font is
+    /// drawn with, and a changed button layout replaces the buttons. The color theme stays the
+    /// frame config's ([`AdwaitaFrame::set_config`]). A reading with no change changes nothing.
+    pub fn set_settings(&mut self, settings: &DesktopSettings) {
+        if !self.settings.same_title_font(settings) {
+            self.title_text = TitleText::new(self.theme.active.font_color, settings);
+            if let (Some(title_text), Some(title)) = (self.title_text.as_mut(), &self.title) {
+                title_text.update_title(title.clone());
+            }
+            self.dirty = true;
+        }
+        if self.settings.button_layout() != settings.button_layout() {
+            self.buttons = Buttons::new(settings.button_layout());
+            self.buttons.update_wm_capabilities(self.wm_capabilities);
+            self.buttons.arrange(
+                self.width.get(),
+                get_margin_h_lp(&self.state, self.hide_border),
+            );
+            self.mouse.buttons_changed(&self.buttons);
+            self.dirty = true;
+        }
+        self.settings = settings.clone();
     }
 
     fn precise_location(

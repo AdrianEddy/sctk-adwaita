@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Add `DesktopSettings`, the desktop's color scheme, title font and button layout, read once with
+  `DesktopSettings::read` (its helper processes run together, each bounded by a deadline), and
+  `AdwaitaFrame::with_settings` and `AdwaitaFrame::set_settings`, to make frames from a reading and
+  give them a newer one without starting a process per frame. A setting that could not be read is
+  kept from the reading before and marked for `DesktopSettings::read_owed`.
+- `AdwaitaFrame::set_config` with the frame's current config no longer marks the frame dirty.
+- A press on a button whose release comes after the buttons changed activates nothing.
+
 ## 0.12.0
 
 - Bump sctk to 0.21

@@ -31,7 +31,7 @@ pub(crate) fn border_size(hide_border: bool) -> u32 {
 }
 
 /// The color theme to use with the decorations frame.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ColorTheme {
     pub active: ColorMap,
     pub inactive: ColorMap,
@@ -42,7 +42,7 @@ impl ColorTheme {
     /// * dbus org.freedesktop.portal.Settings
     ///   <https://flatpak.github.io/xdg-desktop-portal/#gdbus-interface-org-freedesktop-portal-Settings>
     pub fn auto() -> Self {
-        match crate::config::prefer_dark() {
+        match crate::settings::DesktopSettings::read_prefer_dark() {
             true => Self::dark(),
             false => Self::light(),
         }
@@ -108,7 +108,7 @@ impl Default for ColorTheme {
 }
 
 /// The color map for various decorcation parts.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ColorMap {
     pub headerbar: Color,
     pub button_idle: Color,
