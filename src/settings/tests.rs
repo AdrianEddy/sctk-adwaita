@@ -239,24 +239,69 @@ fn no_portal_no_schema_and_no_helper_are_answers() {
         "dbus-send",
         "Error org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable",
     );
-    let no_schema = failing(
-        &stand,
-        "gsettings",
+    for no_schema in [
         "No such schema \u{201c}org.gnome.desktop.wm.preferences\u{201d}",
-    );
-    let reading = read(&stand.helpers(
-        &no_portal,
-        &no_schema,
-        &answering_fc_match(&stand, &a_font_file()),
-    ));
-    assert_eq!(reading.owed(), (false, false, false));
-    assert!(!reading.prefer_dark());
-    assert_eq!(reading.button_layout(), None);
+        "No schemas installed",
+    ] {
+        let no_schema = failing(&stand, "gsettings", no_schema);
+        let reading = read(&stand.helpers(
+            &no_portal,
+            &no_schema,
+            &answering_fc_match(&stand, &a_font_file()),
+        ));
+        assert_eq!(reading.owed(), (false, false, false));
+        assert!(!reading.prefer_dark());
+        assert_eq!(reading.button_layout(), None);
+    }
 
     let missing = stand.dir.join("not-installed");
     let reading = read(&stand.helpers(&missing, &missing, &missing));
     assert_eq!(reading.owed(), (false, false, false));
     assert_eq!(reading, DesktopSettings::default());
+}
+
+/// Set in the process that the next test runs itself in, with the locale of a Japanese desktop.
+const IN_JAPANESE: &str = "SCTK_ADWAITA_TEST_IN_JAPANESE";
+
+/// `gsettings` runs in English, whose errors are told apart, and `fc-match` in the user's locale,
+/// which decides what a generic family is.
+///
+/// Bites: either of the two variables left to `gsettings`, or changed for `fc-match`.
+#[test]
+fn only_the_schema_tool_is_asked_in_english() {
+    if std::env::var_os(IN_JAPANESE).is_none() {
+        let name = "settings::tests::only_the_schema_tool_is_asked_in_english";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(IN_JAPANESE, "1")
+            .env("LC_ALL", "ja_JP.UTF-8")
+            .env("LANGUAGE", "ja")
+            .output()
+            .unwrap();
+        // A name that no test has succeeds as well.
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(
+            child.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+        return;
+    }
+    let stand = Stand::new();
+    let gsettings = stand.helper(
+        "gsettings",
+        r#"if [ "$LC_ALL" = C.UTF-8 ] && [ -z "${LANGUAGE+set}" ]; then echo "No such schema" >&2; fi
+exit 1"#,
+    );
+    let fc_match = stand.helper(
+        "fc-match",
+        &format!(
+            r#"[ "$LC_ALL" = ja_JP.UTF-8 ] && [ "$LANGUAGE" = ja ] && printf '%s' "{}""#,
+            a_font_file().display()
+        ),
+    );
+    let dbus_send = answering_dbus_send(&stand, 1, "close:");
+    let reading = read(&stand.helpers(&dbus_send, &gsettings, &fc_match));
+    assert_eq!(reading.owed(), (false, false, false));
 }
 
 #[test]

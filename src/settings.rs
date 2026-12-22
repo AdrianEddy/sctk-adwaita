@@ -528,7 +528,7 @@ fn read_values(helpers: &Helpers, fields: Fields, reply_timeout_ms: u32) -> Valu
         feature = "ab_glyph"
     ))]
     let font_name = fields.font.then(|| {
-        Running::start(
+        Running::start_in_english(
             &helpers.gsettings,
             &[
                 "get".into(),
@@ -638,7 +638,9 @@ impl PendingFont {
             },
             // No schema or key on this desktop, or no `gsettings`: the default font.
             Outcome::Exited { stderr, .. }
-                if stderr.contains("No such schema") || stderr.contains("No such key") =>
+                if ["No such schema", "No such key", "No schemas installed"]
+                    .iter()
+                    .any(|error| stderr.contains(error)) =>
             {
                 FontPreference::default()
             }
@@ -866,8 +868,29 @@ enum Running {
 
 impl Running {
     fn start(program: &OsString, args: &[OsString]) -> Self {
-        let spawned = Command::new(program)
-            .args(args)
+        Self::spawn(program, Command::new(program).args(args))
+    }
+
+    /// Start a helper that translates its errors where what they say decides whether there is an
+    /// answer. What it writes stays UTF-8.
+    #[cfg(any(
+        feature = "crossfont",
+        feature = "cosmic-text",
+        feature = "skrifa",
+        feature = "ab_glyph"
+    ))]
+    fn start_in_english(program: &OsString, args: &[OsString]) -> Self {
+        Self::spawn(
+            program,
+            Command::new(program)
+                .args(args)
+                .env("LC_ALL", "C.UTF-8")
+                .env_remove("LANGUAGE"),
+        )
+    }
+
+    fn spawn(program: &OsString, command: &mut Command) -> Self {
+        let spawned = command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
